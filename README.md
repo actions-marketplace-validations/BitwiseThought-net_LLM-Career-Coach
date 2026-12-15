@@ -19,7 +19,7 @@ using your own LiteLLM/Ollama server. No usage limits, subscriptions or token co
 
 - **Build `profile.json`** from the resumes and other documents you already have.
 - **Update resumes and profile automatically** whenever your profile or templates change.
-- **Analyze a job description** against your profile: fit score, matched and missing qualifications.
+- **Analyze a job description** against your profile: fit score, matched, partial and missing qualifications.
 - **Close the gaps**: the analysis tells you what to learn and suggests online resources, preferring free ones.
 - **Send results** by email, webhook or Git push, if you want them somewhere else.
 
@@ -291,14 +291,16 @@ request. To change the layout, copy
 
 The analysis compares a job description with your `profile.json` and reports:
 
-- a fit score, one for each list when the posting separates (say) required and preferred;
-- a summary, and the qualifications you match and lack;
-- **online resources to upskill** for each missing qualification, such as official docs, courses,
+- a fit score, one for each list when the posting separates (say) required and preferred. It is
+  calculated from the lists below: matched counts in full, partial half, missing not at all;
+- the qualifications you match, partly match (with the reason) and lack;
+- a summary of your strengths and gaps;
+- **online resources to upskill** for each partial or missing qualification, such as official docs, courses,
   tutorials and books. It prefers free ones and marks them **(Free)**.
 
 ### How it helps you fill experience gaps
 
-1. Read **Missing Qualifications** to see what the posting asks for that your profile does not show.
+1. Read **Partially Matched** and **Missing Qualifications** to see where your profile falls short.
 2. Work through the **Upskill Resources** listed for each gap. Paid resources are marked too, where
    the model knows of no free one.
 3. When you have really gained the skill, add it to `profile.json`, with a job bullet if you used it.

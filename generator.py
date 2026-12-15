@@ -1820,11 +1820,11 @@ def generate_profile_draft(client: openai.OpenAI, s: dict) -> None:
 # validate_job_fit_analysis() to accept it.
 REQUIRED_ANALYSIS_KEYS = {"fit_assessments", "overall_summary", "upskill_resources"}
 
-# Every key each entry of fit_assessments must contain. "matched_
-# qualifications" is intentionally NOT required - it's useful context
-# for the reader but, unlike the others, isn't something the feature spec
-# asked for, so a model that omits it shouldn't burn a retry.
-REQUIRED_ASSESSMENT_KEYS = {"list_label", "fit_percentage", "assessment_summary", "missing_qualifications"}
+# Every key each entry of fit_assessments must contain. There is no
+# fit_percentage: score_job_fit() calculates it from the qualification
+# lists, so the score cannot disagree with them. partial_qualifications
+# may be omitted, which counts as an empty list.
+REQUIRED_ASSESSMENT_KEYS = {"list_label", "assessment_summary", "matched_qualifications", "missing_qualifications"}
 
 # Keys each entry of upskill_resources must have. resource_url and is_free
 # are deliberately NOT required: a model that (correctly) doesn't know a
@@ -1996,12 +1996,6 @@ def validate_job_fit_analysis(data: dict) -> None:
         if not isinstance(assessment["list_label"], str) or not assessment["list_label"].strip():
             raise ValueError(f"fit_assessments[{i}].list_label must be a non-empty string.")
 
-        pct = assessment["fit_percentage"]
-        if isinstance(pct, bool) or not isinstance(pct, (int, float)):
-            raise ValueError(f"fit_assessments[{i}].fit_percentage must be a number, got {pct!r}.")
-        if not (0 <= pct <= 100):
-            raise ValueError(f"fit_assessments[{i}].fit_percentage must be between 0 and 100, got {pct!r}.")
-
         if not isinstance(assessment["assessment_summary"], str) or not assessment["assessment_summary"].strip():
             raise ValueError(f"fit_assessments[{i}].assessment_summary must be a non-empty string.")
 
@@ -2010,11 +2004,21 @@ def validate_job_fit_analysis(data: dict) -> None:
         ):
             raise ValueError(f"fit_assessments[{i}].missing_qualifications must be a list of strings.")
 
-        if "matched_qualifications" in assessment and (
-            not isinstance(assessment["matched_qualifications"], list)
-            or not all(isinstance(x, str) for x in assessment["matched_qualifications"])
-        ):
+        matched = assessment["matched_qualifications"]
+        if not isinstance(matched, list) or not all(isinstance(x, str) for x in matched):
             raise ValueError(f"fit_assessments[{i}].matched_qualifications must be a list of strings.")
+
+        partial = assessment.get("partial_qualifications", [])
+        if not isinstance(partial, list) or not all(
+            isinstance(x, dict) and all(isinstance(x.get(k), str) and x[k].strip() for k in ("requirement", "reason"))
+            for x in partial
+        ):
+            raise ValueError(
+                f"fit_assessments[{i}].partial_qualifications must be a list of objects with requirement and reason."
+            )
+
+        if not (matched or partial or assessment["missing_qualifications"]):
+            raise ValueError(f"fit_assessments[{i}] lists no qualifications, so it cannot be scored.")
 
     resources = data["upskill_resources"]
     if not isinstance(resources, list):
@@ -2025,6 +2029,37 @@ def validate_job_fit_analysis(data: dict) -> None:
         missing = REQUIRED_RESOURCE_KEYS - set(res.keys())
         if missing:
             raise ValueError(f"upskill_resources[{i}] is missing required key(s): {sorted(missing)}")
+
+
+def score_job_fit(analysis: dict) -> dict:
+    """
+    Sets each assessment's fit_percentage from its qualification lists:
+    a matched requirement counts 1, a partial one 0.5, a missing one 0.
+    It is rounded down, so 100 means nothing is partial or missing. A
+    requirement listed more than once counts once, in its worst list.
+    """
+    for assessment in analysis["fit_assessments"]:
+        seen = set()
+
+        def unique(items, text):
+            kept = []
+            for item in items:
+                key = " ".join(text(item).split()).casefold().rstrip(".")
+                if key not in seen:
+                    seen.add(key)
+                    kept.append(item)
+            return kept
+
+        missing = unique(assessment["missing_qualifications"], str)
+        partial = unique(assessment.get("partial_qualifications", []), lambda x: x["requirement"])
+        matched = unique(assessment["matched_qualifications"], str)
+        assessment.update(
+            matched_qualifications=matched,
+            partial_qualifications=partial,
+            missing_qualifications=missing,
+            fit_percentage=(200 * len(matched) + 100 * len(partial)) // (2 * (len(matched) + len(partial) + len(missing))),
+        )
+    return analysis
 
 
 def call_llm_analyze_fit(client: openai.OpenAI, kb: dict, job_description: str, prompt_template_text: str) -> dict:
@@ -2064,7 +2099,7 @@ def call_llm_analyze_fit(client: openai.OpenAI, kb: dict, job_description: str, 
         try:
             analysis = json.loads(extract_json_object(raw))
             validate_job_fit_analysis(analysis)
-            return analysis
+            return score_job_fit(analysis)
         except (ValueError, json.JSONDecodeError) as e:
             last_error = e
             print(f"[analyze] Attempt {attempt + 1}: malformed analysis output ({e}). Raw:\n{raw}\n", file=sys.stderr)
@@ -2103,6 +2138,8 @@ def render_job_fit_analysis_md(analysis: dict) -> str:
             lines += _render_matched_and_missing_md(a, heading_level="###")
 
     resources = analysis["upskill_resources"]
+    lines += ["## How the Score Is Calculated", ""]
+    lines += ["A matched qualification counts in full, a partial one half, and a missing one not at all.", ""]
     lines += ["## Suggested Resources to Close the Gaps", ""]
     if resources:
         for r in resources:
@@ -2129,12 +2166,18 @@ def _render_matched_and_missing_md(assessment: dict, heading_level: str) -> list
         lines += [f"- {m}" for m in matched]
         lines.append("")
 
+    partial = assessment.get("partial_qualifications") or []
+    if partial:
+        lines += [f"{heading_level} Partially Matched Qualifications", ""]
+        lines += [f"- {p['requirement']}: {p['reason']}" for p in partial]
+        lines.append("")
+
     missing = assessment["missing_qualifications"]
     lines += [f"{heading_level} Missing Qualifications", ""]
     if missing:
         lines += [f"- {m}" for m in missing]
     else:
-        lines.append("None found - the candidate data covers every requirement in this list.")
+        lines.append("None listed.")
     lines.append("")
     return lines
 

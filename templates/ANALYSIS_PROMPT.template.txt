@@ -21,16 +21,16 @@ Respond with ONLY a JSON object (no prose or markdown fences around it, your ent
   "fit_assessments": [
     {
       "list_label": "<the name of this qualifications list as the job description phrases it, e.g. 'Required Qualifications' or 'Preferred Qualifications'; if the posting doesn't separate its qualifications into distinct lists, use 'Overall Qualifications'>",
-      "fit_percentage": <integer 0-100, your estimate of how well the candidate matches ONLY this list>,
-      "assessment_summary": "<1-3 sentences justifying that percentage>",
-      "matched_qualifications": ["<requirement from this list the candidate data clearly satisfies>", ...],
-      "missing_qualifications": ["<skill, technology, or qualification from this list that is NOT present anywhere in the candidate data>", ...]
+      "assessment_summary": "<1-3 sentences on the candidate's strengths and gaps for this list; do not state a score or percentage>",
+      "matched_qualifications": ["<requirement from this list the candidate data fully satisfies>", ...],
+      "partial_qualifications": [{"requirement": "<requirement from this list the candidate data only partly satisfies>", "reason": "<what falls short, e.g. fewer years, older use, or only a related technology>"}, ...],
+      "missing_qualifications": ["<requirement from this list with NO support anywhere in the candidate data>", ...]
     }, ...
   ],
-  "overall_summary": "<2-4 sentences summarizing overall fit across every list above>",
+  "overall_summary": "<2-4 sentences summarizing overall fit across every list above; do not state a score or percentage>",
   "upskill_resources": [
     {
-      "missing_item": "<one entry from any fit assessment's missing_qualifications this resource addresses>",
+      "missing_item": "<one missing qualification, or the requirement of one partial qualification, that this resource addresses>",
       "resource_name": "<a specific, real course/tutorial/book/documentation title>",
       "resource_type": "<one of: course, tutorial, book, documentation, video>",
       "resource_url": "<a real URL if you are confident one exists, otherwise omit this field rather than invent one>",
@@ -38,4 +38,5 @@ Respond with ONLY a JSON object (no prose or markdown fences around it, your ent
     }, ...
   ]
 }
-A fit assessment's missing_qualifications may be an empty list if the candidate meets every requirement in that list; if every fit assessment has no missing_qualifications, upskill_resources should also be empty. Otherwise, prefer free resources (official docs, reputable free courses/tutorials, freely available books) where one exists for a gap, and cover every entry in every fit assessment's missing_qualifications with at least one resource.
+Put EVERY requirement of each list in exactly one of matched_qualifications, partial_qualifications or missing_qualifications, with one requirement per entry. Do not skip any. Do not give a score: it is calculated from these three lists. Any doubt about whether a requirement is fully satisfied belongs in partial_qualifications, with the reason.
+partial_qualifications and missing_qualifications may be empty lists. If they are empty for every fit assessment, upskill_resources should also be empty. Otherwise, prefer free resources (official docs, reputable free courses/tutorials, freely available books) where one exists for a gap, and cover every partial and every missing requirement with at least one resource.

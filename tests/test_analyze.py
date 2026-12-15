@@ -130,6 +130,7 @@ class TestValidateJobFitAnalysis:
                     "list_label": "Overall Qualifications",
                     "fit_percentage": 100,
                     "assessment_summary": "Perfect match.",
+                    "matched_qualifications": ["Python"],
                     "missing_qualifications": [],
                 }
             ],
@@ -137,19 +138,17 @@ class TestValidateJobFitAnalysis:
             "upskill_resources": [],
         })
 
-    def test_matched_qualifications_is_optional(self):
-        generator.validate_job_fit_analysis({
-            "fit_assessments": [
-                {
-                    "list_label": "Overall Qualifications",
-                    "fit_percentage": 50,
-                    "assessment_summary": "Partial match.",
-                    "missing_qualifications": ["Rust"],
-                }
-            ],
-            "overall_summary": "Partial match.",
-            "upskill_resources": [{"missing_item": "Rust", "resource_name": "The Rust Book"}],
-        })
+    def test_raises_when_there_is_nothing_to_score(self, sample_job_fit_analysis_dict):
+        assessment = sample_job_fit_analysis_dict["fit_assessments"][0]
+        assessment.update(matched_qualifications=[], missing_qualifications=[])
+        with pytest.raises(ValueError, match="cannot be scored"):
+            generator.validate_job_fit_analysis(sample_job_fit_analysis_dict)
+
+    @pytest.mark.parametrize("bad", ["Kubernetes", [{"requirement": "Kubernetes"}], [{"requirement": " ", "reason": "x"}]])
+    def test_raises_on_malformed_partial_qualifications(self, sample_job_fit_analysis_dict, bad):
+        sample_job_fit_analysis_dict["fit_assessments"][0]["partial_qualifications"] = bad
+        with pytest.raises(ValueError, match="partial_qualifications"):
+            generator.validate_job_fit_analysis(sample_job_fit_analysis_dict)
 
     @pytest.mark.parametrize("missing_key", sorted(generator.REQUIRED_ANALYSIS_KEYS))
     def test_raises_on_missing_top_level_key(self, sample_job_fit_analysis_dict, missing_key):
@@ -178,14 +177,8 @@ class TestValidateJobFitAnalysis:
         with pytest.raises(ValueError):
             generator.validate_job_fit_analysis(sample_job_fit_analysis_dict)
 
-    @pytest.mark.parametrize("bad_pct", [-1, 101, "72", True])
-    def test_raises_on_invalid_fit_percentage(self, sample_job_fit_analysis_dict, bad_pct):
-        sample_job_fit_analysis_dict["fit_assessments"][0]["fit_percentage"] = bad_pct
-        with pytest.raises(ValueError):
-            generator.validate_job_fit_analysis(sample_job_fit_analysis_dict)
-
     def test_raises_on_one_bad_assessment_among_several(self, sample_job_fit_analysis_multi_dict):
-        sample_job_fit_analysis_multi_dict["fit_assessments"][1]["fit_percentage"] = 150
+        sample_job_fit_analysis_multi_dict["fit_assessments"][1]["matched_qualifications"] = "Python"
         with pytest.raises(ValueError):
             generator.validate_job_fit_analysis(sample_job_fit_analysis_multi_dict)
 
@@ -252,7 +245,7 @@ class TestBuildJobFitPrompt:
         # string.Template substitution must not choke on, or mangle, the
         # template's literal JSON-schema example braces.
         prompt = generator.build_job_fit_prompt(sample_kb, "Need a Go dev.", analysis_prompt_template_text)
-        assert '"fit_percentage"' in prompt
+        assert '"partial_qualifications"' in prompt
         assert '"upskill_resources"' in prompt
 
     def test_custom_template_text_is_honored(self, sample_kb):
@@ -269,7 +262,9 @@ class TestCallLlmAnalyzeFit:
         result = generator.call_llm_analyze_fit(
             client, sample_kb, "Need a Python dev.", analysis_prompt_template_text
         )
-        assert result == sample_job_fit_analysis_dict
+        # The score comes from the lists (2 matched, 1 missing), not the model's 72.
+        assert result["fit_assessments"][0]["fit_percentage"] == 66
+        assert result["upskill_resources"] == sample_job_fit_analysis_dict["upskill_resources"]
         assert client.chat.completions.create.call_count == 1
 
     def test_retries_on_unparsable_json_then_succeeds(
@@ -283,7 +278,9 @@ class TestCallLlmAnalyzeFit:
         result = generator.call_llm_analyze_fit(
             client, sample_kb, "Need a Python dev.", analysis_prompt_template_text
         )
-        assert result == sample_job_fit_analysis_dict
+        # The score comes from the lists (2 matched, 1 missing), not the model's 72.
+        assert result["fit_assessments"][0]["fit_percentage"] == 66
+        assert result["upskill_resources"] == sample_job_fit_analysis_dict["upskill_resources"]
         assert client.chat.completions.create.call_count == 2
 
     def test_retries_when_required_key_missing(
@@ -298,7 +295,9 @@ class TestCallLlmAnalyzeFit:
         result = generator.call_llm_analyze_fit(
             client, sample_kb, "Need a Python dev.", analysis_prompt_template_text
         )
-        assert result == sample_job_fit_analysis_dict
+        # The score comes from the lists (2 matched, 1 missing), not the model's 72.
+        assert result["fit_assessments"][0]["fit_percentage"] == 66
+        assert result["upskill_resources"] == sample_job_fit_analysis_dict["upskill_resources"]
 
     def test_exits_after_exhausting_retries(self, sample_kb, analysis_prompt_template_text):
         client = MagicMock()
@@ -322,7 +321,9 @@ class TestCallLlmAnalyzeFit:
         result = generator.call_llm_analyze_fit(
             client, sample_kb, "Need a Python dev.", analysis_prompt_template_text
         )
-        assert result == sample_job_fit_analysis_dict
+        # The score comes from the lists (2 matched, 1 missing), not the model's 72.
+        assert result["fit_assessments"][0]["fit_percentage"] == 66
+        assert result["upskill_resources"] == sample_job_fit_analysis_dict["upskill_resources"]
         assert client.chat.completions.create.call_count == 2
 
     def test_exits_on_connection_error(self, sample_kb, analysis_prompt_template_text):
@@ -372,7 +373,7 @@ class TestRenderJobFitAnalysisMd:
             "upskill_resources": [],
         }
         md = generator.render_job_fit_analysis_md(analysis)
-        assert "None found" in md
+        assert "None listed." in md
 
     def test_single_assessment_renders_flat_without_a_breakdown_section(self, sample_job_fit_analysis_dict):
         md = generator.render_job_fit_analysis_md(sample_job_fit_analysis_dict)
@@ -403,3 +404,36 @@ class TestRenderJobFitAnalysisMd:
 def test_long_pasted_job_description_is_not_treated_as_a_path():
     text = "Senior SDET. " * 60
     assert generator.resolve_job_description(text) == text.strip()
+
+
+def _score(matched, partial=(), missing=()):
+    analysis = {"fit_assessments": [{
+        "matched_qualifications": list(matched),
+        "partial_qualifications": [{"requirement": r, "reason": "thin"} for r in partial],
+        "missing_qualifications": list(missing),
+    }]}
+    return generator.score_job_fit(analysis)["fit_assessments"][0]
+
+
+class TestScoreJobFit:
+    def test_everything_matched_is_100_even_if_the_model_said_otherwise(self):
+        analysis = {"fit_assessments": [{"fit_percentage": 85, "matched_qualifications": ["Python"],
+                                         "missing_qualifications": []}]}
+        assert generator.score_job_fit(analysis)["fit_assessments"][0]["fit_percentage"] == 100
+
+    def test_partial_counts_half_and_missing_nothing(self):
+        assert _score(["a", "b"], partial=["c"], missing=["d"])["fit_percentage"] == 62
+
+    def test_any_gap_keeps_the_score_below_100(self):
+        assert _score([str(i) for i in range(300)], partial=["gap"])["fit_percentage"] == 99
+
+    def test_a_repeated_requirement_counts_once_in_its_worst_list(self):
+        scored = _score(["Python", "SQL."], partial=["sql"], missing=["python"])
+        assert scored["matched_qualifications"] == []
+        assert scored["fit_percentage"] == 25
+
+    def test_report_shows_the_partial_match_and_its_reason(self, sample_job_fit_analysis_dict):
+        sample_job_fit_analysis_dict["fit_assessments"][0]["partial_qualifications"] = [
+            {"requirement": "Five years of Go", "reason": "two years shown"}]
+        md = generator.render_job_fit_analysis_md(sample_job_fit_analysis_dict)
+        assert "- Five years of Go: two years shown" in md
