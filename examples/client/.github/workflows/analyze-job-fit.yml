@@ -1,0 +1,90 @@
+# Run from the Actions tab with a job posting URL or pasted text. It analyzes the job against
+# your profile.json, then emails the report (as HTML and plain text) through your own mail account.
+# Copy to .github/workflows/analyze-job-fit.yml in your profile repository.
+#
+# Needs: profile.json, and the secrets LITELLM_BASE_URL, LITELLM_API_KEY, SMTP_URL, SMTP_USERNAME,
+# SMTP_PASSWORD and EMAIL_TO. Optional: the secret EMAIL_REPLY_TO, and the variable LITELLM_MODEL.
+# SMTP_URL looks like smtps://smtp.example.com:465 (or smtp://smtp.example.com:587 for STARTTLS).
+#
+# In a public repository, the pasted job text and the report are visible in the run.
+name: Analyze job fit
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Job posting URL or text
+        required: true
+permissions:
+  contents: read
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: BitwiseThought-net/LLM-Career-Coach/analyze-job-fit@v1
+        id: results
+        with:
+          litellm-base-url: ${{ secrets.LITELLM_BASE_URL }}
+          litellm-api-key: ${{ secrets.LITELLM_API_KEY }}
+          litellm-model: ${{ vars.LITELLM_MODEL }}
+          litellm-timeout: '3000'
+          job-description: ${{ inputs.job }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: job-fit
+          path: ${{ steps.results.outputs.report }}
+          retention-days: 1
+
+  email:
+    needs: analyze
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: job-fit
+
+      - name: Convert to HTML
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT: job-fit-analysis.md
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          JOB: ${{ inputs.job }}
+        run: |
+          # Plain-text version, for mail apps that don't show HTML
+          { printf 'Workflow run: %s\n\nJob: %s\n\n' "$RUN_URL" "$JOB"; cat "$REPORT"; } > email-body.md
+
+          # HTML version, rendered by GitHub's Markdown API
+          job_html=$(printf '%s' "$JOB" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
+          {
+            echo '<!DOCTYPE html><html><head><meta charset="utf-8"><style>'
+            echo 'body { font-family: Arial, sans-serif; line-height: 1.5; }'
+            echo 'table { border-collapse: collapse; } th, td { border: 1px solid #ccc; padding: 6px 10px; }'
+            echo '</style></head><body>'
+            printf '<p><a href="%s">View the workflow run</a></p>\n' "$RUN_URL"
+            printf '<p><strong>Job:</strong> %s</p>\n<hr>\n' "$job_html"
+            gh api --method POST markdown -f mode=markdown -F text=@"$REPORT"
+            echo '</body></html>'
+          } > email-body.html
+
+      - name: Email the report
+        env:
+          SMTP_URL: ${{ secrets.SMTP_URL }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          EMAIL_REPLY_TO: ${{ secrets.EMAIL_REPLY_TO }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          reply_to=()
+          if [ -n "$EMAIL_REPLY_TO" ]; then reply_to=(-H "Reply-To: <$EMAIL_REPLY_TO>"); fi
+          curl -sS --fail --ssl-reqd "$SMTP_URL" --user "$SMTP_USERNAME:$SMTP_PASSWORD" \
+            --mail-from "<$SMTP_USERNAME>" --mail-rcpt "<$EMAIL_TO>" \
+            -H "From: <$SMTP_USERNAME>" -H "To: <$EMAIL_TO>" -H "Subject: Job fit analysis: $RUN_URL" \
+            "${reply_to[@]}" \
+            -F '=(;type=multipart/alternative' \
+            -F "=<email-body.md;type=text/plain; charset=utf-8;encoder=base64" \
+            -F "=<email-body.html;type=text/html; charset=utf-8;encoder=base64" \
+            -F '=)'

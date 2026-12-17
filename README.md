@@ -197,36 +197,44 @@ requests**.
 
 ### 6. Add the workflow
 
-Create `.github/workflows/generate-files.yml` with this content:
+Create `.github/workflows/auto-generate.yml` with this content:
 
 ```yaml
+# Regenerates README.md, resumes and cover letters when profile.json or a template changes,
+# then opens a pull request. Copy to .github/workflows/auto-generate.yml in your profile repository.
+#
+# Needs: profile.json, and the secrets LITELLM_BASE_URL and LITELLM_API_KEY.
+# Optional variables: LITELLM_MODEL, CAREER_COACH_RUNNER.
+# Also enable Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
 name: Generate files
 
 on:
   push:
     branches: [main]
-    # Only these files start a run, so merging the generated pull request does not start another.
+    # Only regenerate when an input changes, so merging the generated PR
+    # does not start another run.
     paths:
       - profile.json
       - README.template.md
       - RESUME.template.md
-      - .github/workflows/generate-files.yml
+      - .github/workflows/auto-generate.yml
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: generate-files
   cancel-in-progress: true
 
+env:
+  VARIANTS: '["GENERIC", "SDE", "SDET"]'   # change to the variants in your profile.json
+
 jobs:
-  generate:
+  readme:
+    name: Generate README.md
     runs-on: ${{ vars.CAREER_COACH_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 360
-    env:
-      VARIANTS: '["SDE"]'   # match the variants in your profile.json
     steps:
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -238,26 +246,115 @@ jobs:
         with:
           litellm-base-url: ${{ secrets.LITELLM_BASE_URL }}
           litellm-api-key: ${{ secrets.LITELLM_API_KEY }}
-          litellm-model: ${{ vars.LITELLM_MODEL }}
+          litellm-model: ${{ vars.LITELLM_MODEL || secrets.LITELLM_MODEL }}
           litellm-timeout: '3000'
+          email-tag: BitwiseThought-net-LLM-Career-Coach   # change to your own tag, or delete this line
 
-      - name: Generate resumes
+      - name: Save the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readme
+          path: README.md
+          if-no-files-found: error
+          overwrite: true
+
+  resumes:
+    name: Generate Resume(s)
+    runs-on: ${{ vars.CAREER_COACH_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 360
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # Start empty, so the artifact holds only this job's new files and can't
+      # overwrite another job's files with old copies.
+      - name: Clear previously generated files
+        run: rm -rf generated
+
+      - name: Generate Resume(s)
         uses: BitwiseThought-net/LLM-Career-Coach/generate-resume@v1
         with:
           litellm-base-url: ${{ secrets.LITELLM_BASE_URL }}
           litellm-api-key: ${{ secrets.LITELLM_API_KEY }}
-          litellm-model: ${{ vars.LITELLM_MODEL }}
+          litellm-model: ${{ vars.LITELLM_MODEL || secrets.LITELLM_MODEL }}
           litellm-timeout: '3000'
           variants: ${{ env.VARIANTS }}
 
-      - name: Generate cover letters
+      - name: Save the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: resumes
+          path: generated
+          if-no-files-found: error
+          overwrite: true
+
+  cover-letters:
+    name: Generate Coverletter(s)
+    runs-on: ${{ vars.CAREER_COACH_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 360
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # Start empty, so the artifact holds only this job's new files and can't
+      # overwrite another job's files with old copies.
+      - name: Clear previously generated files
+        run: rm -rf generated
+
+      - name: Generate Coverletter(s)
         uses: BitwiseThought-net/LLM-Career-Coach/generate-coverletter@v1
         with:
           litellm-base-url: ${{ secrets.LITELLM_BASE_URL }}
           litellm-api-key: ${{ secrets.LITELLM_API_KEY }}
-          litellm-model: ${{ vars.LITELLM_MODEL }}
+          litellm-model: ${{ vars.LITELLM_MODEL || secrets.LITELLM_MODEL }}
           litellm-timeout: '3000'
           variants: ${{ env.VARIANTS }}
+
+      - name: Save the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cover-letters
+          path: generated
+          if-no-files-found: error
+          overwrite: true
+
+  pull-request:
+    name: Open a pull request
+    needs: [readme, resumes, cover-letters]
+    runs-on: ${{ vars.CAREER_COACH_RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Collect README.md
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: readme
+
+      - name: Collect resumes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: resumes
+          path: generated
+
+      - name: Collect cover letters
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cover-letters
+          path: generated
+
+      - name: Create a timestamp
+        id: timestamp
+        run: echo "value=$(date -u +'%Y-%m-%d %H:%M:%S UTC')" >> "$GITHUB_OUTPUT"
 
       - name: Open a pull request with the generated files
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
@@ -267,10 +364,17 @@ jobs:
           add-paths: |
             generated
             README.md
-          commit-message: Regenerate resumes, cover letters and README
+          commit-message: "${{ steps.timestamp.outputs.value }} Regenerate resumes, cover letters and README.md"
           title: "Auto: regenerate files from profile.json"
           body: LLM output. Read the diff before merging.
 ```
+
+This workflow is also in [`examples/client/.github/workflows/auto-generate.yml`](examples/client/.github/workflows/auto-generate.yml),
+with the same content.
+
+README, resumes and cover letters are generated in separate jobs, and a fourth job opens the pull
+request once all three succeed. The first three can run at the same time, so your model server may
+get several requests at once.
 
 ### 7. Run it, review and merge
 
@@ -279,6 +383,8 @@ workflow**. When it finishes, open the pull request, read it, and merge it.
 
 - Resumes and cover letters are in `generated/`.
 - `README.md` is your new profile page. It **replaces** the old one.
+
+If a job fails, choose **Re-run failed jobs**. The jobs that succeeded are not generated again.
 
 ### 8. Keep it up to date
 
@@ -353,13 +459,18 @@ jobs:
 ```
 
 Choose **Actions > Analyze job fit > Run workflow**. The report appears in the run summary.
+
+To also receive the report by email, as HTML and plain text, use
+[`examples/client/.github/workflows/analyze-job-fit.yml`](examples/client/.github/workflows/analyze-job-fit.yml)
+instead. It needs the email secrets listed in [Email](#email).
 **In a public repository, anyone can read the report and the job you entered.**
 
 ## Send your results somewhere else
 
 These are optional workflow steps that use `curl` and `git`, already present on GitHub's Ubuntu
-runners. In `generate-files.yml`, put them **after** the generate steps. To keep resumes and cover
-letters out of your repository, also remove the pull request step.
+runners. In `auto-generate.yml`, add them to the `pull-request` job, **after** the steps that
+collect the generated files. To keep resumes and cover letters out of your repository, also remove
+that job's **Open a pull request** step.
 
 Store every address, password and token as a secret.
 
@@ -368,6 +479,9 @@ Store every address, password and token as a secret.
 This sends the PDFs through **your own** mail account. Add the secrets `SMTP_URL`, `SMTP_USERNAME`,
 `SMTP_PASSWORD` and `EMAIL_TO`. `SMTP_URL` looks like `smtps://smtp.example.com:465`, or
 `smtp://smtp.example.com:587` for STARTTLS. Many providers require an app password.
+
+The complete example, which sends the job-fit report as a formatted HTML email, is
+[`examples/client/.github/workflows/analyze-job-fit.yml`](examples/client/.github/workflows/analyze-job-fit.yml).
 
 <!-- step-email -->
 ```yaml
@@ -644,8 +758,8 @@ secrets here.
 ### Choosing a model
 
 Set `LITELLM_MODEL` to a model your proxy serves, such as `llama3.3`. A repository **variable** is
-the right place, because a model name is not sensitive. The workflow in `examples/client/` also reads a secret
-of that name if no variable is set; the quick start one reads only the variable. Left unset, the actions use `qwen3.8:latest`.
+the right place, because a model name is not sensitive. The quick start workflow also reads a secret
+of that name if no variable is set. Left unset, the actions use `qwen3.8:latest`.
 
 To list the models your key can use, from a clone of this repository:
 
