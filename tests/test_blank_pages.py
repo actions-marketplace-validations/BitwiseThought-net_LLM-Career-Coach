@@ -4,6 +4,7 @@
 
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 from docx import Document
@@ -282,3 +283,75 @@ class TestMainGenericVariant:
         generator.main()
         for pdf in (generic_env / "generated").rglob("*.pdf"):
             assert generator.find_blank_pdf_pages(pdf) == [], pdf
+
+
+# --- remaining branches of the blank-page code --------------------------------
+
+class TestBlankPageEdgeCases:
+    def test_a_pdf_without_metadata_is_still_cleaned(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(PdfReader, "metadata", property(lambda self: None))
+        pdf = _make_pdf(tmp_path / "a.pdf", ["First content", "", "Second content"])
+        assert generator.remove_blank_pdf_pages(pdf) == 1
+        assert len(PdfReader(str(pdf)).pages) == 2
+
+    def test_unreadable_metadata_never_fails_the_run(self, tmp_path, monkeypatch):
+        def refuse(self, metadata):
+            raise ValueError("bad metadata")
+
+        monkeypatch.setattr(generator.PdfWriter, "add_metadata", refuse)
+        pdf = _make_pdf(tmp_path / "a.pdf", ["First content", "", "Second content"])
+        assert generator.remove_blank_pdf_pages(pdf) == 1
+        assert len(PdfReader(str(pdf)).pages) == 2
+
+    def test_removes_page_break_before_and_rendered_break_markers(self):
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+
+        doc = Document()
+        paragraph = doc.add_paragraph("Text")
+        paragraph._p.get_or_add_pPr().append(OxmlElement("w:pageBreakBefore"))
+        paragraph.add_run("more")._r.append(OxmlElement("w:lastRenderedPageBreak"))
+        body = doc.element.body
+        assert list(body.iter(qn("w:pageBreakBefore"))) and list(body.iter(qn("w:lastRenderedPageBreak")))
+
+        assert generator.strip_docx_blank_page_sources(doc) >= 1
+        assert not list(body.iter(qn("w:pageBreakBefore")))
+        assert not list(body.iter(qn("w:lastRenderedPageBreak")))
+
+
+class TestFindBlankDocxPagesWithFakeLibreOffice:
+    def _fake_soffice(self, monkeypatch, run):
+        monkeypatch.setattr(generator.shutil, "which", lambda name: "/fake/soffice")
+        monkeypatch.setattr(generator.subprocess, "run", run)
+
+    def test_returns_none_when_the_conversion_produced_no_pdf(self, tmp_path, monkeypatch):
+        self._fake_soffice(monkeypatch, lambda *args, **kwargs: None)
+        assert generator.find_blank_docx_pages(tmp_path / "x.docx") is None
+
+    def test_returns_none_when_libreoffice_cannot_be_started(self, tmp_path, monkeypatch):
+        def fail(*args, **kwargs):
+            raise OSError("cannot execute")
+
+        self._fake_soffice(monkeypatch, fail)
+        assert generator.find_blank_docx_pages(tmp_path / "x.docx") is None
+
+    def test_reports_the_blank_pages_of_the_converted_pdf(self, tmp_path, monkeypatch):
+        def convert(command, **kwargs):
+            outdir = command[command.index("--outdir") + 1]
+            _make_pdf(Path(outdir) / "x.pdf", ["Content", "", "More content"])
+
+        self._fake_soffice(monkeypatch, convert)
+        assert generator.find_blank_docx_pages(tmp_path / "x.docx") == [1]
+
+
+class TestReportDocxBlankPages:
+    def test_warns_about_each_blank_page(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.setattr(generator, "find_blank_docx_pages", lambda path: [1, 4])
+        generator.report_docx_blank_pages(tmp_path / "x.docx")
+        assert "blank page(s) at [2, 5]" in capsys.readouterr().err
+
+    def test_says_nothing_when_no_page_is_blank(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.setattr(generator, "find_blank_docx_pages", lambda path: [])
+        generator.report_docx_blank_pages(tmp_path / "x.docx")
+        captured = capsys.readouterr()
+        assert captured.out == "" and captured.err == ""

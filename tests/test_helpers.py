@@ -355,3 +355,10 @@ class TestBuildLlmClient:
         # Without the strip, this would become ".../v1" -- confirms the
         # trailing slash on LITELLM_BASE_URL doesn't produce "...//v1".
         assert str(client.base_url) == "http://example.com/v1/"
+
+def test_keepalive_options_skip_settings_this_operating_system_lacks(monkeypatch):
+    import socket
+    for name in ("TCP_KEEPIDLE", "TCP_KEEPINTVL", "TCP_KEEPCNT"):
+        monkeypatch.delattr(socket, name, raising=False)
+    # Only the portable option remains.
+    assert generator._keepalive_socket_options() == [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)]

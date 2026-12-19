@@ -306,3 +306,19 @@ class TestMainAnalyzeFlag:
         out_dir = main_env / "generated"
         assert not (out_dir / "Jane Doe Resume (SDE).json").exists()
         assert not (out_dir / "Jane Doe Cover Letter (SDE).txt").exists()
+
+class TestMainChecksDocxPagesWhenAsked:
+    def test_checks_every_resume_and_cover_letter_docx(self, main_env, monkeypatch, stub_llm_calls):
+        checked = []
+        monkeypatch.setattr(generator, "report_docx_blank_pages", lambda path: checked.append(path.name))
+        monkeypatch.setenv("CHECK_DOCX_PAGES", "true")
+        monkeypatch.setenv("VARIANTS", '["SDE"]')
+        generator.main(["--generate", "resume,cover_letter"])
+        assert sorted(checked) == ["Jane Doe Cover Letter (SDE).docx", "Jane Doe Resume (SDE).docx"]
+
+    def test_does_not_check_by_default(self, main_env, monkeypatch, stub_llm_calls):
+        checked = []
+        monkeypatch.setattr(generator, "report_docx_blank_pages", lambda path: checked.append(path))
+        monkeypatch.setenv("VARIANTS", '["SDE"]')
+        generator.main(["--generate", "resume,cover_letter"])
+        assert checked == []

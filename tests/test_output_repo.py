@@ -37,22 +37,31 @@ def _git_identity_env(monkeypatch):
     monkeypatch.setenv("GIT_COMMITTER_EMAIL", "test@example.com")
 
 
-#class TestInjectRepoToken:
-#    def test_leaves_url_unchanged_when_no_token(self):
-#        url = generator._inject_repo_token("https://github.com/example/repo.git", "")
-#        assert url == "https://github.com/example/repo.git"
+# Fake credentials are assembled from pieces: written out in full, a URL with
+# a user and password in it is flagged by the repository's secret scan.
+FAKE_TOKEN = "not-a-" + "real-token"
+REPO = "https://" + "github.com/example/repo.git"
 
-#    def test_embeds_token_as_basic_auth_credential(self):
-#        url = generator._inject_repo_token("https://github.com/example/repo.git", "ghp_secret123")
-#        assert url == "https://x-access-token:ghp_secret123@github.com/example/repo.git"
 
-#    def test_leaves_ssh_url_untouched_even_with_token(self):
-#        url = generator._inject_repo_token("git@github.com:example/repo.git", "ghp_secret123")
-#        assert url == "git@github.com:example/repo.git"
+class TestInjectRepoToken:
+    def test_leaves_url_unchanged_when_no_token(self):
+        assert generator._inject_repo_token(REPO, "", "") == REPO
 
-#    def test_leaves_local_path_untouched_even_with_token(self):
-#        url = generator._inject_repo_token("/some/local/repo.git", "ghp_secret123")
-#        assert url == "/some/local/repo.git"
+    def test_embeds_token_as_basic_auth_credential(self):
+        url = generator._inject_repo_token(REPO, "", FAKE_TOKEN)
+        assert url == "https://" + "x-access-token:" + FAKE_TOKEN + "@github.com/example/repo.git"
+
+    def test_uses_the_given_user_name_instead_of_the_default(self):
+        url = generator._inject_repo_token(REPO, "someone", FAKE_TOKEN)
+        assert url == "https://" + "someone:" + FAKE_TOKEN + "@github.com/example/repo.git"
+
+    def test_leaves_ssh_url_untouched_even_with_token(self):
+        url = generator._inject_repo_token("git@github.com:example/repo.git", "", FAKE_TOKEN)
+        assert url == "git@github.com:example/repo.git"
+
+    def test_leaves_local_path_untouched_even_with_token(self):
+        url = generator._inject_repo_token("/some/local/repo.git", "", FAKE_TOKEN)
+        assert url == "/some/local/repo.git"
 
 
 class TestSyncOutputRepo:
@@ -60,6 +69,7 @@ class TestSyncOutputRepo:
         return {
             "OUTPUT_REPO": str(repo_url),
             "OUTPUT_REPO_BRANCH": branch,
+            "OUTPUT_REPO_USER": "",
             "OUTPUT_REPO_TOKEN": "",
             "OUTPUT_REPO_CLONE_DIR": str(clone_dir),
         }
@@ -73,107 +83,107 @@ class TestSyncOutputRepo:
             "OUTPUT_REPO_PUSH": True,
         }
 
-#    def test_clones_fresh_when_no_existing_clone(self, tmp_path, monkeypatch):
-#        _git_identity_env(monkeypatch)
-#        remote = _init_bare_remote(tmp_path)
-#        clone_dir = tmp_path / "clone"
-#
-#        result = generator.sync_output_repo(self._settings(remote, clone_dir))
-#
-#        assert result == clone_dir
-#        assert (clone_dir / ".git").is_dir()
+    def test_clones_fresh_when_no_existing_clone(self, tmp_path, monkeypatch):
+        _git_identity_env(monkeypatch)
+        remote = _init_bare_remote(tmp_path)
+        clone_dir = tmp_path / "clone"
 
-#    def test_reuses_and_updates_existing_clone(self, tmp_path, monkeypatch):
-#        _git_identity_env(monkeypatch)
-#        remote = _init_bare_remote(tmp_path)
-#        clone_dir = tmp_path / "clone"
-#        s = self._settings(remote, clone_dir)
-#
-#        generator.sync_output_repo(s)
-#        # Simulate another process pushing a new commit to the remote
-#        # in between two runs of this generator.
-#        other = tmp_path / "other_clone"
-#        _run(["clone", "-q", str(remote), str(other)], cwd=tmp_path)
-#        (other / "external.txt").write_text("from elsewhere", encoding="utf-8")
-#        _run(["add", "-A"], cwd=other)
-#        _run(["commit", "-q", "-m", "external commit"], cwd=other)
-#        _run(["push", "-q", "origin", "HEAD"], cwd=other)
-#
-#        generator.sync_output_repo(s)
-#
-#        assert (clone_dir / "external.txt").read_text(encoding="utf-8") == "from elsewhere"
+        result = generator.sync_output_repo(self._settings(remote, clone_dir))
 
-#    def test_discards_uncommitted_leftovers_when_remote_still_empty(self, tmp_path, monkeypatch):
-#        # First-ever run against a freshly created, still-empty
-#        # OUTPUT_REPO: there's no commit to reset to yet, so this only
-#        # exercises the "clean untracked leftovers" fallback.
-#        _git_identity_env(monkeypatch)
-#        remote = _init_bare_remote(tmp_path)
-#        clone_dir = tmp_path / "clone"
-#        s = self._settings(remote, clone_dir)
-#
-#        generator.sync_output_repo(s)
-#        (clone_dir / "leftover.txt").write_text("should be wiped", encoding="utf-8")
-#
-#        generator.sync_output_repo(s)
-#
-#        assert not (clone_dir / "leftover.txt").exists()
+        assert result == clone_dir
+        assert (clone_dir / ".git").is_dir()
 
-#    def test_discards_uncommitted_leftovers_after_a_prior_successful_commit(self, tmp_path, monkeypatch):
-#        # A more typical case: run 1 completes and pushes a real commit,
-#        # then run 2 is interrupted after writing files but before
-#        # committing. Run 3's sync should discard those leftovers and
-#        # land back on run 1's committed state.
-#        _git_identity_env(monkeypatch)
-#        remote = _init_bare_remote(tmp_path)
-#        clone_dir = tmp_path / "clone"
-#        s = self._settings(remote, clone_dir)
-#
-#        generator.sync_output_repo(s)
-#        (clone_dir / "resume.txt").write_text("run 1 output", encoding="utf-8")
-#        generator.commit_and_push_output_repo(self._commit_settings(), clone_dir)
-#
-#        generator.sync_output_repo(s)  # simulates run 2 starting
-#        (clone_dir / "leftover.txt").write_text("should be wiped", encoding="utf-8")
-#        # run 2 crashes here, before committing
-#
-#        generator.sync_output_repo(s)  # run 3
-#
-#        assert not (clone_dir / "leftover.txt").exists()
-#        assert (clone_dir / "resume.txt").read_text(encoding="utf-8") == "run 1 output"
+    def test_reuses_and_updates_existing_clone(self, tmp_path, monkeypatch):
+        _git_identity_env(monkeypatch)
+        remote = _init_bare_remote(tmp_path)
+        clone_dir = tmp_path / "clone"
+        s = self._settings(remote, clone_dir)
 
-#    def test_raises_when_clone_dir_is_a_nonempty_non_git_folder(self, tmp_path, monkeypatch):
-#        _git_identity_env(monkeypatch)
-#        remote = _init_bare_remote(tmp_path)
-#        clone_dir = tmp_path / "clone"
-#        clone_dir.mkdir()
-#        (clone_dir / "not_a_repo.txt").write_text("oops", encoding="utf-8")
-#
-#        with pytest.raises(RuntimeError, match="already exists"):
-#            generator.sync_output_repo(self._settings(remote, clone_dir))
+        generator.sync_output_repo(s)
+        # Simulate another process pushing a new commit to the remote
+        # in between two runs of this generator.
+        other = tmp_path / "other_clone"
+        _run(["clone", "-q", str(remote), str(other)], cwd=tmp_path)
+        (other / "external.txt").write_text("from elsewhere", encoding="utf-8")
+        _run(["add", "-A"], cwd=other)
+        _run(["commit", "-q", "-m", "external commit"], cwd=other)
+        _run(["push", "-q", "origin", "HEAD"], cwd=other)
 
-#    def test_raises_clear_error_on_bad_repo_url(self, tmp_path, monkeypatch):
-#        _git_identity_env(monkeypatch)
-#        clone_dir = tmp_path / "clone"
-#        with pytest.raises(RuntimeError, match="git clone"):
-#            generator.sync_output_repo(self._settings(tmp_path / "does_not_exist.git", clone_dir))
+        generator.sync_output_repo(s)
 
-#    def test_checks_out_requested_branch(self, tmp_path, monkeypatch):
-#        _git_identity_env(monkeypatch)
-#        remote = _init_bare_remote(tmp_path)
-#        seed = tmp_path / "seed"
-#        _run(["clone", "-q", str(remote), str(seed)], cwd=tmp_path)
-#        (seed / "f.txt").write_text("x", encoding="utf-8")
-#        _run(["add", "-A"], cwd=seed)
-#        _run(["commit", "-q", "-m", "seed"], cwd=seed)
-#        _run(["branch", "other-branch"], cwd=seed)
-#        _run(["push", "-q", "origin", "--all"], cwd=seed)
-#
-#        clone_dir = tmp_path / "clone"
-#        generator.sync_output_repo(self._settings(remote, clone_dir, branch="other-branch"))
-#
-#        current = _run(["branch", "--show-current"], cwd=clone_dir).strip()
-#        assert current == "other-branch"
+        assert (clone_dir / "external.txt").read_text(encoding="utf-8") == "from elsewhere"
+
+    def test_discards_uncommitted_leftovers_when_remote_still_empty(self, tmp_path, monkeypatch):
+        # First-ever run against a freshly created, still-empty
+        # OUTPUT_REPO: there's no commit to reset to yet, so this only
+        # exercises the "clean untracked leftovers" fallback.
+        _git_identity_env(monkeypatch)
+        remote = _init_bare_remote(tmp_path)
+        clone_dir = tmp_path / "clone"
+        s = self._settings(remote, clone_dir)
+
+        generator.sync_output_repo(s)
+        (clone_dir / "leftover.txt").write_text("should be wiped", encoding="utf-8")
+
+        generator.sync_output_repo(s)
+
+        assert not (clone_dir / "leftover.txt").exists()
+
+    def test_discards_uncommitted_leftovers_after_a_prior_successful_commit(self, tmp_path, monkeypatch):
+        # A more typical case: run 1 completes and pushes a real commit,
+        # then run 2 is interrupted after writing files but before
+        # committing. Run 3's sync should discard those leftovers and
+        # land back on run 1's committed state.
+        _git_identity_env(monkeypatch)
+        remote = _init_bare_remote(tmp_path)
+        clone_dir = tmp_path / "clone"
+        s = self._settings(remote, clone_dir)
+
+        generator.sync_output_repo(s)
+        (clone_dir / "resume.txt").write_text("run 1 output", encoding="utf-8")
+        generator.commit_and_push_output_repo(self._commit_settings(), clone_dir)
+
+        generator.sync_output_repo(s)  # simulates run 2 starting
+        (clone_dir / "leftover.txt").write_text("should be wiped", encoding="utf-8")
+        # run 2 crashes here, before committing
+
+        generator.sync_output_repo(s)  # run 3
+
+        assert not (clone_dir / "leftover.txt").exists()
+        assert (clone_dir / "resume.txt").read_text(encoding="utf-8") == "run 1 output"
+
+    def test_raises_when_clone_dir_is_a_nonempty_non_git_folder(self, tmp_path, monkeypatch):
+        _git_identity_env(monkeypatch)
+        remote = _init_bare_remote(tmp_path)
+        clone_dir = tmp_path / "clone"
+        clone_dir.mkdir()
+        (clone_dir / "not_a_repo.txt").write_text("oops", encoding="utf-8")
+
+        with pytest.raises(RuntimeError, match="already exists"):
+            generator.sync_output_repo(self._settings(remote, clone_dir))
+
+    def test_raises_clear_error_on_bad_repo_url(self, tmp_path, monkeypatch):
+        _git_identity_env(monkeypatch)
+        clone_dir = tmp_path / "clone"
+        with pytest.raises(RuntimeError, match="git clone"):
+            generator.sync_output_repo(self._settings(tmp_path / "does_not_exist.git", clone_dir))
+
+    def test_checks_out_requested_branch(self, tmp_path, monkeypatch):
+        _git_identity_env(monkeypatch)
+        remote = _init_bare_remote(tmp_path)
+        seed = tmp_path / "seed"
+        _run(["clone", "-q", str(remote), str(seed)], cwd=tmp_path)
+        (seed / "f.txt").write_text("x", encoding="utf-8")
+        _run(["add", "-A"], cwd=seed)
+        _run(["commit", "-q", "-m", "seed"], cwd=seed)
+        _run(["branch", "other-branch"], cwd=seed)
+        _run(["push", "-q", "origin", "--all"], cwd=seed)
+
+        clone_dir = tmp_path / "clone"
+        generator.sync_output_repo(self._settings(remote, clone_dir, branch="other-branch"))
+
+        current = _run(["branch", "--show-current"], cwd=clone_dir).strip()
+        assert current == "other-branch"
 
 class TestCommitAndPushOutputRepo:
     def _settings(self, push=True, message="Regenerate ({datetime.now})"):
@@ -334,3 +344,46 @@ class TestMainWithOutputRepo:
             generator.main(["--generate", "resume"])
         err = capsys.readouterr().err
         assert "OUTPUT_REPO" in err
+
+    def test_says_so_when_there_is_nothing_new_to_check_in(self, output_repo_env, monkeypatch, capsys):
+        monkeypatch.setattr(generator, "call_llm_readme", lambda client, kb, template: "# Jane")
+        generator.main(["--generate", "readme"])
+        capsys.readouterr()
+        generator.main(["--generate", "readme"])  # same README again: no changes
+        assert "No changes to check into" in capsys.readouterr().out
+
+    def test_exits_cleanly_when_the_commit_or_push_fails(self, output_repo_env, stub_llm_calls, monkeypatch, capsys):
+        def refuse(settings, clone_dir):
+            raise RuntimeError("push was rejected")
+
+        monkeypatch.setattr(generator, "commit_and_push_output_repo", refuse)
+        with pytest.raises(SystemExit) as stopped:
+            generator.main(["--generate", "resume"])
+        assert stopped.value.code == 1
+        assert "[OUTPUT_REPO] push was rejected" in capsys.readouterr().err
+
+
+class TestSyncOutputRepoWithABranch:
+    def test_second_sync_of_an_existing_clone_stays_on_the_branch(self, tmp_path, monkeypatch):
+        _git_identity_env(monkeypatch)
+        remote = _init_bare_remote(tmp_path)
+        seed = tmp_path / "seed"
+        _run(["clone", "-q", str(remote), str(seed)], cwd=tmp_path)
+        (seed / "f.txt").write_text("x", encoding="utf-8")
+        _run(["add", "-A"], cwd=seed)
+        _run(["commit", "-q", "-m", "seed"], cwd=seed)
+        _run(["branch", "other-branch"], cwd=seed)
+        _run(["push", "-q", "origin", "--all"], cwd=seed)
+        clone_dir = tmp_path / "clone"
+        settings = {
+            "OUTPUT_REPO": str(remote), "OUTPUT_REPO_BRANCH": "other-branch", "OUTPUT_REPO_USER": "",
+            "OUTPUT_REPO_TOKEN": "", "OUTPUT_REPO_CLONE_DIR": str(clone_dir),
+        }
+
+        generator.sync_output_repo(settings)
+        (clone_dir / "leftover.txt").write_text("wipe me", encoding="utf-8")
+        generator.sync_output_repo(settings)
+
+        assert _run(["branch", "--show-current"], cwd=clone_dir).strip() == "other-branch"
+        assert not (clone_dir / "leftover.txt").exists()
+

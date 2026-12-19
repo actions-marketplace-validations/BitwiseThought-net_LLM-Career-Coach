@@ -437,3 +437,11 @@ class TestScoreJobFit:
             {"requirement": "Five years of Go", "reason": "two years shown"}]
         md = generator.render_job_fit_analysis_md(sample_job_fit_analysis_dict)
         assert "- Five years of Go: two years shown" in md
+
+
+def test_report_lists_a_resource_without_a_link_as_plain_text(sample_job_fit_analysis_dict):
+    sample_job_fit_analysis_dict["upskill_resources"] = [
+        {"missing_item": "Kubernetes", "resource_name": "A good book", "is_free": False}]
+    md = generator.render_job_fit_analysis_md(sample_job_fit_analysis_dict)
+    assert "- **Kubernetes**: A good book" in md
+    assert "](" not in md.split("Suggested Resources")[1]
