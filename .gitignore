@@ -38,3 +38,6 @@ generated/*Job Fit Analysis.*
 coverage.xml
 test-results.xml
 .coverage
+
+# Working notes for LLM coding sessions (see memory/README.md); kept out of the published repo
+memory/

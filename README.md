@@ -462,7 +462,11 @@ Choose **Actions > Analyze job fit > Run workflow**. The report appears in the r
 
 To also receive the report by email, as HTML and plain text, use
 [`examples/client/.github/workflows/analyze-job-fit.yml`](examples/client/.github/workflows/analyze-job-fit.yml)
-instead. It needs the email secrets listed in [Email](#email).
+instead. It needs the email secrets listed in [Email](#email), and also the files
+[`EMAIL.template.md`](examples/client/EMAIL.template.md) (the layout of the email, in the root of
+your repository) and
+[`.github/scripts/render-email.py`](examples/client/.github/scripts/render-email.py) (which fills it
+in). See [Email layout](#email-layout).
 **In a public repository, anyone can read the report and the job you entered.**
 
 ## Send your results somewhere else
@@ -620,6 +624,37 @@ Items in an optional `certifications` list appear under Education, newest first:
 | job fit | `ANALYSIS_PROMPT.template.txt` in your repo, else [bundled](templates/ANALYSIS_PROMPT.template.txt) | must exist, or the step fails |
 
 Cover letters use `cover_letter_building_blocks.generic_fallback_template` from `profile.json`.
+
+### Email layout
+
+Full guide, with examples and troubleshooting: [docs/email-template.md](docs/email-template.md).
+
+The email that `analyze-job-fit.yml` sends is laid out by `EMAIL.template.md` in the root of your
+repository, so you can change it without editing the workflow. Copy the
+[bundled default](templates/EMAIL.template.md) to start. If the file is missing, a built-in copy of
+the default is used.
+
+The template has three parts:
+
+- **Subject**: a first line such as `Subject: Fit for {{JOB_SHORT}}`. Without it, the subject is
+  `Job fit analysis: <run URL>`.
+- **Style**: one `<style>` block of CSS, used for the HTML email only.
+- **Body**: Markdown. The HTML email is this Markdown rendered by GitHub; the plain-text email is the
+  same Markdown as written.
+
+Text in `<!-- -->` comments is removed. Placeholders are written `{{NAME}}`:
+
+| Placeholder | Value |
+|---|---|
+| `{{REPORT}}` | The whole job-fit report, as Markdown |
+| `{{JOB}}` | The job URL or text you entered, which may be many lines |
+| `{{JOB_SHORT}}` | The first line of `{{JOB}}`, at most 80 characters; the one to use in the subject |
+| `{{RUN_URL}}`, `{{RUN_ID}}` | The link to, and number of, the workflow run |
+| `{{REPOSITORY}}` | `owner/name` of the repository |
+| `{{DATE}}` | The run date in UTC, as `YYYY-MM-DD` |
+
+An unknown name is left as typed and shows a warning in the run log. A value is never searched for
+more placeholders, so a job posting containing `{{REPORT}}` stays as it is.
 
 ## Actions and inputs
 
