@@ -14,8 +14,11 @@
 [![Buy Me a Coffee](https://img.shields.io/badge/sponsor-Buy%20Me%20a%20Coffee-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/bitwisethought)
 [![thanks.dev](https://img.shields.io/badge/sponsor-thanks.dev-black)](https://thanks.dev/u/gh/djdole)
 
-Turn one file, `profile.json`, into tailored resumes, cover letters and a GitHub profile README,
-using your own LiteLLM/Ollama server. No usage limits, subscriptions or token costs from this project.
+Your own AI-powered career coach using your own resumes and completed job descriptions.
+
+Generate a personalized `profile.json` knowledge base from your career history, then use it to create tailored resumes, cover letters, and a GitHub profile README for each opportunity.
+Run everything through your own LiteLLM/Ollama server, keeping your career data and LLM usage under your control.
+No subscriptions. No usage limits. No per-token costs.
 
 - **Build `profile.json`** from the resumes and other documents you already have.
 - **Update resumes and profile automatically** whenever your profile or templates change.
