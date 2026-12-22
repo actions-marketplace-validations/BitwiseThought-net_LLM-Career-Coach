@@ -25,7 +25,11 @@ jobs:
       - run: pip install -r requirements-test.txt
       # "-o addopts=" turns off testmon (see pytest.ini), which clashes with --cov.
       - run: |
-          pytest -o addopts= --cov=generator --cov-report=term --cov-report=xml:coverage.xml --junitxml=test-results.xml
+          pytest -o addopts= --cov=generator --cov=examples/client/.github/scripts --cov-report=term --cov-report=xml:coverage.xml --junitxml=test-results.xml
+      # The email renderer is copied by clients, so every line and branch of it must be tested.
+      - name: Require full coverage of the email renderer
+        run: |
+          pytest -o addopts= examples/client/tests --cov=examples/client/.github/scripts --cov-branch --cov-fail-under=100 --cov-report=term-missing
       # Runs after failing tests too, so the badges do not keep claiming a pass.
       - name: Generate badges
         if: ${{ !cancelled() }}

@@ -469,7 +469,8 @@ instead. It needs the email secrets listed in [Email](#email), and also the file
 [`EMAIL.template.md`](examples/client/EMAIL.template.md) (the layout of the email, in the root of
 your repository) and
 [`.github/scripts/render-email.py`](examples/client/.github/scripts/render-email.py) (which fills it
-in). See [Email layout](#email-layout).
+in). Optional tests for them are in [`examples/client/tests`](examples/client/tests). See
+[Email layout](#email-layout).
 **In a public repository, anyone can read the report and the job you entered.**
 
 ## Send your results somewhere else

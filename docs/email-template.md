@@ -14,6 +14,7 @@ need to touch the workflow.
 - [The body](#the-body)
 - [Examples](#examples)
 - [Try it on your computer](#try-it-on-your-computer)
+- [Test your setup](#test-your-setup)
 - [Troubleshooting](#troubleshooting)
 - [Limits](#limits)
 - [Keeping the copies in step](#keeping-the-copies-in-step)
@@ -27,6 +28,7 @@ Copy these into your profile repository, at the same paths:
 | [`EMAIL.template.md`](../templates/EMAIL.template.md) | The layout. This is the file you edit. |
 | [`.github/scripts/render-email.py`](../examples/client/.github/scripts/render-email.py) | Fills in the layout. You should not need to edit it. |
 | [`.github/workflows/analyze-job-fit.yml`](../examples/client/.github/workflows/analyze-job-fit.yml) | The workflow. It runs the script and sends the email. |
+| [`tests/`](../examples/client/tests), [`requirements-test.txt`](../examples/client/requirements-test.txt), [`.github/workflows/tests.yml`](../examples/client/.github/workflows/tests.yml) | Optional. Tests that catch a broken template or workflow before a real run (see [Test your setup](#test-your-setup)). |
 
 The workflow also needs the email secrets described in the [README](../README.md#email).
 
@@ -195,6 +197,26 @@ It writes three files to `out/`:
 
 Browsers show more CSS than mail apps do, so also send a real test run to yourself.
 
+## Test your setup
+
+The optional tests need no secrets, no LLM and no email server. Copy `tests/`,
+`requirements-test.txt` and `.github/workflows/tests.yml` from `examples/client/`, then run:
+
+    pip install -r requirements-test.txt
+    pytest --cov=.github/scripts --cov-branch --cov-fail-under=100
+
+They check that:
+
+- your `EMAIL.template.md` uses only known placeholders, includes `{{REPORT}}`, and gives a
+  one-line subject, so a typo is caught on your computer instead of in a real email;
+- the workflow still fetches the template and script, runs the script with the report and job passed
+  through `env:` (never pasted into shell code), and sends the subject, plain-text and HTML parts;
+- the layout stays out of the workflow, and the permissions stay read-only;
+- the renderer script itself works (every line and branch of it is covered).
+
+Edit your template freely. The tests reject only a template the renderer cannot use properly. The
+`tests.yml` workflow runs the same command on each pull request and on changes to these files.
+
 ## Troubleshooting
 
 | Problem | Cause and fix |
@@ -206,7 +228,7 @@ Browsers show more CSS than mail apps do, so also send a real test run to yourse
 | My table has no borders | A `<style>` block of your own replaces the default CSS. Add the `table` and `th, td` rules back. |
 | The plain-text version shows `**` and `#` | That is by design: it is the Markdown as written. Mail apps that show HTML display the formatted version. |
 | The email shows `{{JOB}}` literally | The braces don't match, or the name has lower-case letters. Use exactly `{{JOB}}`. |
-| The run fails at "Build the email" | The report file is missing (the analysis job failed or its artifact is gone), or `gh` could not reach GitHub's Markdown API. The log's `::error::` line says which. |
+| The run fails at "Build the email" | The log's `::error::` line says why. Either the report file is missing (the analysis job failed or its artifact is gone), or the GitHub CLI (`gh`) could not convert the Markdown, for example because GitHub's API was unreachable or `GH_TOKEN` was rejected. |
 
 ## Limits
 
