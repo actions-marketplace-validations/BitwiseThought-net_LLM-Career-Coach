@@ -228,7 +228,7 @@ def parse_generate_targets(raw_values: list) -> set:
 #   Optional:  OLLAMA_NUM_CTX     context window size override (default
 #                                 16384) - lower if your GPU can't hold
 #                                 that much context for the model in use.
-MODEL = os.environ.get("LITELLM_MODEL", "qwen3.8:latest")
+MODEL = os.environ.get("LITELLM_MODEL") or os.environ.get("MODEL_NAME") or "qwen3.8:latest"
 
 # How long we wait for a *single* chat completion response before giving up
 # on that attempt. There's no one correct default - it depends on your

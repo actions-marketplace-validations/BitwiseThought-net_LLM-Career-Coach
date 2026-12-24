@@ -1,0 +1,17 @@
+# Only for local installs: provides the two commands used by the agentic shell
+# (see install_shell.py). The GitHub Actions do not use this file.
+[build-system]
+requires = ["setuptools==83.0.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llm-career-coach"
+version = "0.0.0"
+requires-python = ">=3.10"
+
+[project.scripts]
+career-coach = "coach_cli:main"
+career-coach-shell = "coach_cli:shell_main"
+
+[tool.setuptools]
+py-modules = ["coach_cli"]

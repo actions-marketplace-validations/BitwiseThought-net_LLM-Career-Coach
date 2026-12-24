@@ -756,6 +756,47 @@ These are available only when running locally:
   `OUTPUT_REPO_AUTHOR_NAME`, `OUTPUT_REPO_AUTHOR_EMAIL`, `OUTPUT_REPO_COMMIT_MESSAGE`,
   `OUTPUT_REPO_CLONE_DIR` and `OUTPUT_REPO_PUSH=false`. Set the author name and email yourself.
 
+### Ask a `coach` agent in your own shell
+
+Instead of typing the commands above, you can install a custom shell
+([agentic-shell](https://github.com/BitwiseThought-net/agentic-shell)) with a `coach` agent. It
+works on Linux, macOS and Windows. You need your LiteLLM server or a local Ollama. The install script adds Git and
+Python 3.10 or later if they are missing.
+
+Get this repository (with Git, or **Code > Download ZIP** on GitHub if you do not have Git yet).
+Then, in its folder, on Linux, macOS or WSL:
+
+    bash install_shell.sh
+
+Or on Windows, in PowerShell:
+
+    powershell -ExecutionPolicy Bypass -File .\install_shell.ps1
+
+Missing tools are installed with your package manager (`apt`, `dnf`, `yum`, `pacman`, `zypper`,
+`apk` or Homebrew), which may ask for your `sudo` password, or with `winget` on Windows. On macOS
+without [Homebrew](https://brew.sh), install it first if Git or Python is missing.
+
+The installer creates a `career-coach` folder in your home directory (or the folder you name).
+The shell is downloaded to `tools/agentic-shell`. Set `LITELLM_BASE_URL`, `LITELLM_API_KEY` and
+`MODEL_NAME` (a model your backend lists) in `tools/.env` (created from `tools/.env.template` if you have none).
+The shell and the coach both use it.
+LiteLLM is the default. To use a local Ollama instead, uncomment the Option B lines in that file.
+With Ollama, raise its context length (`OLLAMA_CONTEXT_LENGTH`) if long profiles get cut off. Put your resumes in the career folder's `data/`, then run
+the start command the installer printed. Ordinary commands work as usual, and the agent answers when you ask:
+
+    custom-shell> @coach build my profile
+    custom-shell> @coach write my resume
+    custom-shell> @coach write a cover letter for the SDET variant
+    custom-shell> @coach how well do I fit job.txt?
+
+- Building a profile writes `profile.draft.json`. Check it, then rename it to `profile.json`.
+  Unlike the builder run by hand, your documents in `data/` are kept.
+- Documents go to `generated/`. The job-fit report is also saved there.
+- A job can be a URL or a file in that folder. Cover letters are built from your profile, not
+  from a particular posting.
+- The shell shows a task's output when it finishes, which can take many minutes.
+- The agent may run only the `career-coach` command, which you can also run yourself.
+
 ## Secrets and variables
 
 Replace `CLIENT_USERNAME` with your GitHub username.
